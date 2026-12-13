@@ -117,4 +117,61 @@ public class Util {
             );
         }
     }
+
+    /**
+     * Builds a malformed XML document made of <code>depth</code> nested,
+     * never closed, <code>&lt;a&gt;</code> tags.
+     * @param depth the number of nested opening tags
+     * @return the XML document
+     */
+    public static String deeplyNestedXml(int depth) {
+        return new String(new char[depth]).replace("\0", "<a>");
+    }
+
+    /**
+     * Runs the given task on a new thread with a large (8 MiB) stack and
+     * returns whatever it threw. The nesting depth tests parse documents
+     * hundreds of levels deep, and the test JVM may be run with a small
+     * stack (for example -Xss512k), so running them on the calling thread
+     * could not tell a rejection by the nesting depth guard apart from a
+     * StackOverflowError caused by the small stack.
+     * @param task the code to run
+     * @return the Throwable thrown by the task, or null if it completed normally
+     */
+    public static Throwable throwableFromLargeStack(final Runnable task) {
+        final Throwable[] thrown = new Throwable[1];
+        Thread thread = new Thread(null, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    task.run();
+                } catch (Throwable t) {
+                    thrown[0] = t;
+                }
+            }
+        }, "json-large-stack-test", 8L * 1024 * 1024);
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                    "Interrupted while waiting for the large stack test thread", e);
+        }
+        return thrown[0];
+    }
+
+    /**
+     * Asserts that a parse was rejected by the nesting depth guard.
+     * @param thrown the Throwable thrown by the parse, possibly null
+     * @param maxNestingDepth the expected maximum nesting depth
+     */
+    public static void assertMaxNestingDepthExceeded(Throwable thrown, int maxNestingDepth) {
+        if (thrown == null) {
+            fail("Expecting a JSONException");
+        }
+        assertTrue("Wrong throwable thrown: " + thrown, thrown instanceof JSONException);
+        assertTrue("Wrong throwable thrown: not expecting message <" + thrown.getMessage() + ">",
+                thrown.getMessage().startsWith("Maximum nesting depth of " + maxNestingDepth + " "));
+    }
 }
